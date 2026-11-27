@@ -11,6 +11,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +28,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -86,6 +94,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -147,8 +156,9 @@ private fun ArabicMusicPlayerApp() {
     var accentIndex by rememberSaveable { mutableIntStateOf(0) }
     var destination by rememberSaveable { mutableStateOf(AppDestination.Songs) }
     var darkMode by rememberSaveable { mutableStateOf(true) }
-    BackHandler(enabled = destination != AppDestination.Songs) {
-        destination = AppDestination.Songs
+    var playerExpanded by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = playerExpanded || destination != AppDestination.Songs) {
+        if (playerExpanded) playerExpanded = false else destination = AppDestination.Songs
     }
 
     val accent = accents[accentIndex].color
@@ -181,10 +191,11 @@ private fun ArabicMusicPlayerApp() {
                 if (theme == PlayerTheme.Glass) GlassDecorations(accent)
                 if (theme == PlayerTheme.Windows) WindowsAcrylicDecorations(accent)
                 when (theme) {
-                    PlayerTheme.Material -> MaterialLayout(theme, accent, destination, { destination = it }, { theme = it }, { accentIndex = it }, darkMode, { darkMode = it })
-                    PlayerTheme.Windows -> WindowsLayout(theme, accent, destination, { destination = it }, { theme = it }, { accentIndex = it }, darkMode, { darkMode = it })
-                    else -> SimpleLayout(theme, accent, destination, { destination = it }, { theme = it }, { accentIndex = it }, darkMode, { darkMode = it })
+                    PlayerTheme.Material -> MaterialLayout(theme, accent, destination, { destination = it }, { theme = it }, { accentIndex = it }, darkMode, { darkMode = it }, { playerExpanded = true })
+                    PlayerTheme.Windows -> WindowsLayout(theme, accent, destination, { destination = it }, { theme = it }, { accentIndex = it }, darkMode, { darkMode = it }, { playerExpanded = true })
+                    else -> SimpleLayout(theme, accent, destination, { destination = it }, { theme = it }, { accentIndex = it }, darkMode, { darkMode = it }, { playerExpanded = true })
                 }
+                ExpandedPlayerOverlay(theme, accent, playerExpanded) { playerExpanded = false }
             }
         }
     }
@@ -230,21 +241,25 @@ private fun WindowsAcrylicDecorations(accent: Color) {
 @Composable
 private fun MaterialLayout(
     theme: PlayerTheme, accent: Color, destination: AppDestination, setDestination: (AppDestination) -> Unit,
-    setTheme: (PlayerTheme) -> Unit, setAccent: (Int) -> Unit, darkMode: Boolean, setDarkMode: (Boolean) -> Unit
+    setTheme: (PlayerTheme) -> Unit, setAccent: (Int) -> Unit, darkMode: Boolean, setDarkMode: (Boolean) -> Unit,
+    openPlayer: () -> Unit
 ) {
     Scaffold(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (darkMode) 0.96f else 0.98f)) {
-                AppDestination.values().forEach { page ->
-                    val selected = destination == page
-                    val icon = when (page) {
-                        AppDestination.Songs -> if (selected) Icons.Filled.LibraryMusic else Icons.Outlined.LibraryMusic
-                        AppDestination.Favorites -> if (selected) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder
-                        AppDestination.Settings -> if (selected) Icons.Filled.Settings else Icons.Outlined.Settings
+            Column {
+                MiniPlayerBar(theme, destination, accent, openPlayer)
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (darkMode) 0.96f else 0.98f)) {
+                    AppDestination.values().forEach { page ->
+                        val selected = destination == page
+                        val icon = when (page) {
+                            AppDestination.Songs -> if (selected) Icons.Filled.LibraryMusic else Icons.Outlined.LibraryMusic
+                            AppDestination.Favorites -> if (selected) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder
+                            AppDestination.Settings -> if (selected) Icons.Filled.Settings else Icons.Outlined.Settings
+                        }
+                        NavigationBarItem(selected = selected, onClick = { setDestination(page) }, icon = { Icon(icon, contentDescription = null) }, label = { Text(page.label) })
                     }
-                    NavigationBarItem(selected = selected, onClick = { setDestination(page) }, icon = { Icon(icon, contentDescription = null) }, label = { Text(page.label) })
                 }
             }
         }
@@ -256,7 +271,8 @@ private fun MaterialLayout(
 @Composable
 private fun WindowsLayout(
     theme: PlayerTheme, accent: Color, destination: AppDestination, setDestination: (AppDestination) -> Unit,
-    setTheme: (PlayerTheme) -> Unit, setAccent: (Int) -> Unit, darkMode: Boolean, setDarkMode: (Boolean) -> Unit
+    setTheme: (PlayerTheme) -> Unit, setAccent: (Int) -> Unit, darkMode: Boolean, setDarkMode: (Boolean) -> Unit,
+    openPlayer: () -> Unit
 ) {
     Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
         Column(
@@ -271,7 +287,10 @@ private fun WindowsLayout(
             SideIcon(if (destination == AppDestination.Favorites) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, "المفضلة", destination == AppDestination.Favorites, accent) { setDestination(AppDestination.Favorites) }
             SideIcon(if (destination == AppDestination.Settings) Icons.Filled.Settings else Icons.Outlined.Settings, "الإعدادات", destination == AppDestination.Settings, accent) { setDestination(AppDestination.Settings) }
         }
-        PlayerContent(theme, accent, destination, setDestination, setTheme, setAccent, darkMode, setDarkMode, Modifier.weight(1f).fillMaxSize())
+        Column(Modifier.weight(1f).fillMaxSize()) {
+            PlayerContent(theme, accent, destination, setDestination, setTheme, setAccent, darkMode, setDarkMode, Modifier.weight(1f).fillMaxWidth())
+            MiniPlayerBar(theme, destination, accent, openPlayer)
+        }
     }
 }
 
@@ -290,9 +309,14 @@ private fun SideIcon(icon: ImageVector, label: String, selected: Boolean, accent
 @Composable
 private fun SimpleLayout(
     theme: PlayerTheme, accent: Color, destination: AppDestination, setDestination: (AppDestination) -> Unit,
-    setTheme: (PlayerTheme) -> Unit, setAccent: (Int) -> Unit, darkMode: Boolean, setDarkMode: (Boolean) -> Unit
+    setTheme: (PlayerTheme) -> Unit, setAccent: (Int) -> Unit, darkMode: Boolean, setDarkMode: (Boolean) -> Unit,
+    openPlayer: () -> Unit
 ) {
-    PlayerContent(theme, accent, destination, setDestination, setTheme, setAccent, darkMode, setDarkMode, Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing))
+    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        PlayerContent(theme, accent, destination, setDestination, setTheme, setAccent, darkMode, setDarkMode, Modifier.weight(1f).fillMaxWidth())
+        MiniPlayerBar(theme, destination, accent, openPlayer)
+        SimpleNavigation(theme, destination, setDestination, accent, MaterialTheme.colorScheme.surface.copy(alpha = 0.78f), Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 12.dp, vertical = 8.dp))
+    }
 }
 
 @Composable
@@ -306,9 +330,6 @@ private fun PlayerContent(
     val favorites by musicViewModel.favorites.collectAsState()
     val favoriteIds by musicViewModel.favoriteIds.collectAsState()
     val currentTrack by musicViewModel.currentTrack.collectAsState()
-    val playing by musicViewModel.isPlaying.collectAsState()
-    val positionMs by musicViewModel.positionMs.collectAsState()
-    val durationMs by musicViewModel.durationMs.collectAsState()
     val scanning by musicViewModel.isScanning.collectAsState()
     val permissionGranted = LocalAudioPermissionGranted.current
     val foreground = MaterialTheme.colorScheme.onSurface
@@ -338,17 +359,13 @@ private fun PlayerContent(
                 Text(if (destination == AppDestination.Settings) "تخصيص المظهر" else "مكتبتك الموسيقية على الجهاز", color = muted, fontSize = 12.sp)
             }
         }
-        if (theme == PlayerTheme.Glass || theme == PlayerTheme.Minimal) {
-            Spacer(Modifier.height(12.dp))
-            SimpleNavigation(theme, destination, setDestination, accent, panel)
-        }
         Spacer(Modifier.height(18.dp))
         when (destination) {
             AppDestination.Settings -> SettingsContent(theme, accent, setTheme, accents.indexOfFirst { it.color == accent }, setAccent, darkMode, setDarkMode)
             AppDestination.Favorites -> FavoritesScreen(favorites, favoriteIds, currentTrack?.id, accent, panel, panelShape, isWindows, musicViewModel)
             AppDestination.Songs -> SongsScreen(
-                theme, accent, panel, panelShape, isWindows, songs, favoriteIds, currentTrack,
-                playing, positionMs, durationMs, scanning, permissionGranted, musicViewModel
+                theme, accent, panel, panelShape, songs, favoriteIds, currentTrack?.id,
+                scanning, permissionGranted, musicViewModel
             )
         }
         Spacer(Modifier.height(24.dp))
@@ -356,9 +373,9 @@ private fun PlayerContent(
 }
 
 @Composable
-private fun SimpleNavigation(theme: PlayerTheme, destination: AppDestination, setDestination: (AppDestination) -> Unit, accent: Color, panel: Color) {
+private fun SimpleNavigation(theme: PlayerTheme, destination: AppDestination, setDestination: (AppDestination) -> Unit, accent: Color, panel: Color, modifier: Modifier = Modifier) {
     val shape: Shape = if (theme == PlayerTheme.Windows) RoundedCornerShape(9.dp) else RoundedCornerShape(18.dp)
-    Row(Modifier.fillMaxWidth().widthIn(max = 600.dp).clip(shape).background(panel).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(modifier.fillMaxWidth().widthIn(max = 600.dp).clip(shape).background(panel).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         AppDestination.values().forEach { page ->
             val selected = destination == page
             Column(
@@ -382,45 +399,15 @@ private fun SimpleNavigation(theme: PlayerTheme, destination: AppDestination, se
 
 @Composable
 private fun SongsScreen(
-    theme: PlayerTheme, accent: Color, panel: Color, panelShape: Shape, isWindows: Boolean,
-    songs: List<LocalAudioTrack>, favoriteIds: Set<Long>, currentTrack: LocalAudioTrack?, playing: Boolean,
-    positionMs: Long, durationMs: Long, scanning: Boolean, permissionGranted: Boolean, vm: MusicViewModel
+    theme: PlayerTheme, accent: Color, panel: Color, panelShape: Shape,
+    songs: List<LocalAudioTrack>, favoriteIds: Set<Long>, currentTrackId: Long?,
+    scanning: Boolean, permissionGranted: Boolean, vm: MusicViewModel
 ) {
     val requestPermission = LocalRequestAudioPermission.current
     val foreground = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
     Column(Modifier.fillMaxWidth().widthIn(max = 560.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        AlbumArtwork(theme, accent, panelShape, currentTrack?.title)
-        Spacer(Modifier.height(22.dp))
-        Text(currentTrack?.title ?: "اختر أغنية من مكتبتك", color = foreground, fontSize = 24.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2)
-        Spacer(Modifier.height(5.dp))
-        Text(currentTrack?.let { listOfNotNull(it.artist, it.album).filter(String::isNotBlank).joinToString("  •  ") } ?: "تشغيل محلي دون إنترنت", color = muted, fontSize = 13.sp, textAlign = TextAlign.Center)
-        if (currentTrack != null) {
-            ShapeIconButton(
-                if (favoriteIds.contains(currentTrack.id)) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                if (favoriteIds.contains(currentTrack.id)) "إزالة من المفضلة" else "إضافة إلى المفضلة",
-                if (favoriteIds.contains(currentTrack.id)) accent else muted,
-                theme,
-                Modifier.size(48.dp)
-            ) { vm.toggleFavorite(currentTrack) }
-        }
-        Column(Modifier.fillMaxWidth().clip(panelShape).background(panel).padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Slider(
-                value = progress,
-                onValueChange = { fraction -> if (durationMs > 0L) vm.seekTo((fraction * durationMs).toLong()) },
-                valueRange = 0f..1f,
-                enabled = durationMs > 0L,
-                colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = muted.copy(alpha = 0.25f))
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(formatDuration(positionMs), color = muted, fontSize = 11.sp)
-                Text(formatDuration(durationMs), color = muted, fontSize = 11.sp)
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        PlayerControls(theme, playing, accent, onPrevious = { vm.playPrevious() }, onToggle = { vm.togglePlayback() }, onNext = { vm.playNext() })
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("كل الأغاني", color = foreground, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -437,7 +424,7 @@ private fun SongsScreen(
             songs.isEmpty() -> InfoPanel(panel, panelShape, "لم يُعثر على ملفات MP3. أضف ملفات إلى الهاتف ثم أعد الفحص.", null, null)
             else -> Column(Modifier.fillMaxWidth().clip(panelShape).background(panel).padding(horizontal = 10.dp)) {
                 songs.forEachIndexed { index, song ->
-                    LocalTrackRow(song, currentTrack?.id == song.id, favoriteIds.contains(song.id), accent, theme, { vm.playTrack(song) }, { vm.toggleFavorite(song) })
+                    LocalTrackRow(song, currentTrackId == song.id, favoriteIds.contains(song.id), accent, theme, { vm.playTrack(song) }, { vm.toggleFavorite(song) })
                     if (index != songs.lastIndex) Box(Modifier.fillMaxWidth().padding(start = 58.dp).height(1.dp).background(muted.copy(alpha = 0.12f)))
                 }
             }
@@ -462,6 +449,115 @@ private fun FavoritesScreen(
                 favorites.forEachIndexed { index, track ->
                     LocalTrackRow(track, currentTrackId == track.id, favoriteIds.contains(track.id), accent, theme, { vm.playTrack(track) }, { vm.toggleFavorite(track) })
                     if (index != favorites.lastIndex) Box(Modifier.fillMaxWidth().padding(start = 58.dp).height(1.dp).background(muted.copy(alpha = 0.12f)))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayerBar(theme: PlayerTheme, destination: AppDestination, accent: Color, onExpand: () -> Unit) {
+    val vm = LocalMusicViewModel.current
+    val track by vm.currentTrack.collectAsState()
+    val playing by vm.isPlaying.collectAsState()
+    if (track != null && destination != AppDestination.Settings) {
+        val shape: Shape = if (theme == PlayerTheme.Windows) RoundedCornerShape(9.dp) else RoundedCornerShape(16.dp)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(shape)
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
+                .clickable(role = Role.Button, onClick = onExpand).padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(42.dp).clip(shape).background(accent.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.MusicNote, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
+            }
+            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                Text(track!!.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(if (playing) "قيد التشغيل" else "متوقف مؤقتاً", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1)
+            }
+            ShapeIconButton(
+                if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                if (playing) "إيقاف مؤقت" else "تشغيل",
+                accent,
+                theme,
+                Modifier.size(48.dp)
+            ) { vm.togglePlayback() }
+        }
+    }
+}
+
+@Composable
+private fun ExpandedPlayerOverlay(theme: PlayerTheme, accent: Color, visible: Boolean, onCollapse: () -> Unit) {
+    val vm = LocalMusicViewModel.current
+    val track by vm.currentTrack.collectAsState()
+    val playing by vm.isPlaying.collectAsState()
+    val positionMs by vm.positionMs.collectAsState()
+    val durationMs by vm.durationMs.collectAsState()
+    val favoriteIds by vm.favoriteIds.collectAsState()
+    val showPlayer = visible && track != null
+
+    Box(Modifier.fillMaxSize().zIndex(10f)) {
+        AnimatedVisibility(
+            visible = showPlayer,
+            modifier = Modifier.fillMaxSize(),
+            enter = fadeIn(animationSpec = tween(220)),
+            exit = fadeOut(animationSpec = tween(200))
+        ) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.56f)).clickable(onClick = onCollapse))
+        }
+        AnimatedVisibility(
+            visible = showPlayer,
+            modifier = Modifier.fillMaxSize(),
+            enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(420, easing = FastOutSlowInEasing)) + fadeIn(tween(260)),
+            exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(340, easing = FastOutSlowInEasing)) + fadeOut(tween(200))
+        ) {
+            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.BottomCenter) {
+                val topRadius = if (theme == PlayerTheme.Windows) 9.dp else 24.dp
+                Column(
+                    Modifier.fillMaxWidth().fillMaxHeight(0.96f)
+                        .clip(RoundedCornerShape(topStart = topRadius, topEnd = topRadius))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.98f))
+                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("المشغل الآن", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        ShapeIconButton(Icons.Outlined.ArrowBack, "طي المشغل", MaterialTheme.colorScheme.onSurfaceVariant, theme, Modifier.size(48.dp), onCollapse)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    track?.let { current ->
+                        AlbumArtwork(theme, accent, RoundedCornerShape(topRadius), current.title)
+                        Spacer(Modifier.height(16.dp))
+                        Text(current.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2)
+                        Spacer(Modifier.height(5.dp))
+                        val subtitle = listOf(current.artist, current.album).filter(String::isNotBlank).joinToString("  •  ")
+                        Text(subtitle.ifBlank { current.fileName }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, textAlign = TextAlign.Center, maxLines = 1)
+                        ShapeIconButton(
+                            if (favoriteIds.contains(current.id)) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                            if (favoriteIds.contains(current.id)) "إزالة من المفضلة" else "إضافة إلى المفضلة",
+                            if (favoriteIds.contains(current.id)) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            theme,
+                            Modifier.size(48.dp)
+                        ) { vm.toggleFavorite(current) }
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)).padding(horizontal = 16.dp, vertical = 6.dp)) {
+                            val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+                            Slider(
+                                value = progress,
+                                onValueChange = { value -> if (durationMs > 0L) vm.seekTo((value * durationMs).toLong()) },
+                                valueRange = 0f..1f,
+                                enabled = durationMs > 0L,
+                                colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f))
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(formatDuration(positionMs), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                Text(formatDuration(durationMs), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        PlayerControls(theme, playing, accent, onPrevious = { vm.playPrevious() }, onToggle = { vm.togglePlayback() }, onNext = { vm.playNext() })
+                        Spacer(Modifier.height(18.dp))
+                    }
                 }
             }
         }
@@ -612,14 +708,31 @@ private val previewTrack = LocalAudioTrack(1L, "ليلة هادئة", "نغما�
 private fun MaterialSongsPreview() {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         MaterialTheme(colorScheme = darkColorScheme(primary = previewAccent)) {
-            Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF171B2A), Color(0xFF0D1018)))).verticalScroll(rememberScrollState()).padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF171B2A), Color(0xFF0D1018)))).padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("الأغاني", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 Spacer(Modifier.height(14.dp))
-                AlbumArtwork(PlayerTheme.Material, previewAccent, RoundedCornerShape(24.dp), previewTrack.title)
-                Spacer(Modifier.height(12.dp))
-                Text(previewTrack.title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 22.sp)
-                PlayerControls(PlayerTheme.Material, true, previewAccent, {}, {}, {})
+                Text("كل الأغاني", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Spacer(Modifier.height(10.dp))
                 LocalTrackRow(previewTrack, true, true, previewAccent, PlayerTheme.Material, {}, {})
+                Spacer(Modifier.weight(1f))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.MusicNote, contentDescription = null, tint = previewAccent, modifier = Modifier.size(24.dp))
+                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                        Text(previewTrack.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text("قيد التشغيل", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                    }
+                    ShapeIconButton(Icons.Outlined.Pause, "إيقاف مؤقت", previewAccent, PlayerTheme.Material, Modifier.size(48.dp)) {}
+                }
+                NavigationBar {
+                    AppDestination.values().forEach { destination ->
+                        NavigationBarItem(
+                            selected = destination == AppDestination.Songs,
+                            onClick = {},
+                            icon = { Icon(Icons.Outlined.LibraryMusic, contentDescription = null) },
+                            label = { Text(destination.label) }
+                        )
+                    }
+                }
             }
         }
     }
@@ -636,7 +749,6 @@ private fun WindowsAcrylicPreview() {
                 Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(Color(0xFF30405A).copy(alpha = 0.52f)).padding(14.dp)) {
                     LocalTrackRow(previewTrack, false, true, previewAccent, PlayerTheme.Windows, {}, {})
                 }
-                PlayerControls(PlayerTheme.Windows, false, previewAccent, {}, {}, {})
             }
         }
     }

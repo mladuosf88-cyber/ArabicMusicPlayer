@@ -13,8 +13,8 @@ android {
         applicationId = "com.example.arabicmusicplayer"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.2"
+        versionCode = 3
+        versionName = "1.3"
     }
 
     buildFeatures { compose = true }
@@ -37,6 +37,7 @@ dependencies {
     kapt("androidx.room:room-compiler:2.7.2")
 
     implementation(platform("androidx.compose:compose-bom:2025.02.00"))
+    implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
