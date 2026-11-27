@@ -12,12 +12,15 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import java.util.Locale
 
 data class LocalAudioTrack(
@@ -33,9 +36,18 @@ data class LocalAudioTrack(
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val resolver = application.contentResolver
     private val player = ExoPlayer.Builder(application).build()
+    private val favoriteDao = FavoritesDatabase.get(application).favoriteTrackDao()
 
     private val _tracks = MutableStateFlow<List<LocalAudioTrack>>(emptyList())
     val tracks: StateFlow<List<LocalAudioTrack>> = _tracks.asStateFlow()
+
+    val favorites: StateFlow<List<LocalAudioTrack>> = favoriteDao.observeFavorites()
+        .map { rows -> rows.map { it.toLocalAudioTrack() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val favoriteIds: StateFlow<Set<Long>> = favoriteDao.observeFavoriteIds()
+        .map { it.toSet() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
     private val _currentTrack = MutableStateFlow<LocalAudioTrack?>(null)
     val currentTrack: StateFlow<LocalAudioTrack?> = _currentTrack.asStateFlow()
@@ -80,6 +92,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 _tracks.value = withContext(Dispatchers.IO) { queryMp3Files() }
             } finally {
                 _isScanning.value = false
+            }
+        }
+    }
+
+    fun toggleFavorite(track: LocalAudioTrack) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (favoriteDao.contains(track.id)) {
+                favoriteDao.delete(track.id)
+            } else {
+                favoriteDao.insert(track.toFavoriteEntity())
             }
         }
     }
@@ -183,3 +205,23 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 }
+
+private fun LocalAudioTrack.toFavoriteEntity() = FavoriteTrackEntity(
+    trackId = id,
+    title = title,
+    artist = artist,
+    album = album,
+    durationMs = durationMs,
+    fileName = fileName,
+    uriString = uri.toString()
+)
+
+private fun FavoriteTrackEntity.toLocalAudioTrack() = LocalAudioTrack(
+    id = trackId,
+    title = title,
+    artist = artist,
+    album = album,
+    durationMs = durationMs,
+    fileName = fileName,
+    uri = android.net.Uri.parse(uriString)
+)

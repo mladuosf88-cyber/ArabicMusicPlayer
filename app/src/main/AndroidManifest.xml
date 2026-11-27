@@ -6,6 +6,7 @@
         android:allowBackup="true"
         android:label="مشغل الموسيقى العربي"
         android:supportsRtl="true"
+        android:icon="@mipmap/ic_launcher"
         android:theme="@style/Theme.ArabicMusicPlayer">
         <activity
             android:name=".MainActivity"
